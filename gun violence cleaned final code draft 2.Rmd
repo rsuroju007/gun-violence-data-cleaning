@@ -227,8 +227,8 @@ cleaned_dataset <- cleaned_dataset %>%
 cleaned_dataset
 ```
 ```{r}
+#creating the dataset
 write_xlsx(cleaned_dataset, "Cleaned_Gun_Violence_Survey.xlsx")
 
 ```
-
 
