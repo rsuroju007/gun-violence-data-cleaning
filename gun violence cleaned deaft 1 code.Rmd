@@ -1,0 +1,239 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+
+```{r}
+library(readxl)     # To import Excel files
+library(dplyr)      # For data cleaning & manipulation
+library(writexl)    # To export cleaned Excel files
+library(stringr)    # For text cleaning (optional)
+```
+
+```{r}
+dataset <- Hayes_Gun_Violence_Prevention_September_8_2025
+df <- dataset
+colnames(df)
+```
+```{r}
+df <- df %>%
+  select(
+    -c(
+      StartDate, 
+      EndDate, 
+      Status,
+      IPAddress,
+      Progress,
+      `Duration (in seconds)`,
+      Finished,
+      RecordedDate,
+      RecipientLastName,
+      RecipientFirstName,
+      RecipientEmail,
+      ExternalReference,
+      LocationLatitude,
+      LocationLongitude,
+      DistributionChannel,
+      UserLanguage,
+      Q1,
+      Q3
+    )
+  )
+df$Q2 <- stringr::str_extract(df$Q2, "\\d+")
+
+```
+
+
+```{r}
+## 2. Remove the Qualtrics metadata row (the 2nd row in the original file)
+## After read_excel(), that row is the *first* row of data
+df <- df[-1, ]          # drop row with "Start Date", "End Date", etc.
+df <- df %>% mutate(across(everything(), as.character))  # keep as character for recoding
+df
+```
+
+```{r}
+df <- df %>%
+  
+  #  Recode YES / NO → 1 / 0
+  mutate(
+    across(
+      all_of(intersect(c("Q7","Q8", "Q12", "Q13", "Q14", "Q22"), names(df))),
+      ~ case_when(
+        .x == "Yes" ~ 1,
+        .x == "No"  ~ 0, 
+        TRUE        ~ NA_real_
+      )
+    ),
+    
+    # Recode MALE / FEMALE → 1 / 0
+    across(
+      all_of(intersect("Q5", names(df))),
+      ~ case_when(
+        .x == "Male"   ~ 1,
+        .x == "Female" ~ 0,
+        TRUE           ~ NA_real_
+      )
+    ),
+    
+    # Recode YES / NOT SURE / NOT AT ALL
+    across(
+      all_of(intersect("Q21", names(df))),
+      ~ case_when(
+        .x == "Yes"         ~ 1,
+        .x == "Not sure"    ~ 0,
+        .x == "Not at all"  ~ 2,
+        TRUE                ~ NA_real_
+      )
+    ),
+    
+    # Recode Negative, Neutral, Positive (Q19, Q20)
+    across(
+      all_of(intersect(c("Q19","Q20"), names(df))),
+      ~ case_when(
+        .x == "Negative" ~ 0,
+        .x == "Neutral"  ~ 1,
+        .x == "Positive" ~ 2,
+        TRUE             ~ NA_real_
+      )
+    ),
+    
+    # Recode Q9
+    across(
+      all_of(intersect("Q9", names(df))),
+      ~ case_when(
+        .x == "Never"          ~ 0,
+        .x == "Sometimes"      ~ 1,
+        .x == "Always"         ~ 2,
+        TRUE                   ~ NA_real_
+      )
+    ),
+    
+    # Clean all related text
+    Q4         = str_to_lower(str_trim(Q4)),
+    Q4_6_TEXT  = str_to_lower(str_trim(Q4_6_TEXT)),
+    Q6         = str_to_lower(str_trim(Q6)),
+    Q10        = str_to_lower(str_trim(Q10)),
+    Q10_5_TEXT = str_to_lower(str_trim(Q10_5_TEXT)),
+    Q15_13_TEXT = str_to_lower(str_trim(Q15_13_TEXT)),
+    Q16_7_TEXT = str_to_lower(str_trim(Q16_7_TEXT)),
+    Q17        = str_to_lower(str_trim(Q17)),
+    Q17_8_TEXT = str_to_lower(str_trim(Q17_8_TEXT)),
+    Q18        = str_to_lower(str_trim(Q18)),
+    Q18_7_TEXT = str_to_lower(str_trim(Q18_7_TEXT))
+  ) %>%
+  
+  # Apply recoding for Q4, Q10, Q15, Q16, Q17, Q18
+  mutate(
+    
+    ### Q4 (race)
+    Q4 = case_when(
+      !is.na(Q4_6_TEXT) & Q4_6_TEXT != ""                    ~ paste0(Q4_6_TEXT),
+      Q4 %in% c("black, african american, african ancestry") ~ "Black, African American, African Ancestry",
+      Q4 %in% c("white/caucasian")                           ~ "White/Caucasian",
+      Q4 %in% c("asian")                                     ~ "Asian",
+      Q4 %in% c("hispanic/latinx")                           ~ "Hispanic/Latinx",
+      Q4 %in% c("biracial/multiracial")                      ~ "Biracial/Multiracial",
+      Q4 == "other"                                          ~ "Other",
+      TRUE                                                   ~ NA_character_
+    ),
+
+    ### Q9 (other specify)
+    Q9 = case_when(
+      Q9 == "Does not apply"                                 ~ NA,
+      TRUE                                                   ~ Q9
+    ),
+        
+    ### Q10 (source of gun)
+    Q10 = case_when(
+      !is.na(Q10_5_TEXT) & Q10_5_TEXT != ""                  ~ paste0(Q10_5_TEXT),
+      Q10 == "purchased it from a major retail store (i.e., bass pro shop, gun shop)"
+                                                             ~ "Purchased from retail store",
+      Q10 == "purchased from a private seller"               ~ "Purchased from private seller",
+      Q10 == "purchased from a pawn shop"                    ~ "Purchased from pawn shop",
+      Q10 == "received from parents, guardians, or relatives"~ "Received from family/relatives",
+      Q10 == "does not apply"                                ~ NA,
+      Q10 == "other"                                         ~ "Other",
+      TRUE                                                   ~ NA_character_
+    ),
+    ### Q11 (other specify)
+    Q11 = case_when(
+      Q11 == "Does not apply"                                 ~ NA,
+      TRUE                                                   ~ Q9
+    ),
+    
+    ### Q15 (other specify)
+    Q15 = case_when(
+      !is.na(Q15_13_TEXT) & Q15_13_TEXT != ""                ~ paste0("other:", Q15_13_TEXT),
+      TRUE                                                   ~ Q15
+    ),
+    
+    ### Q16 (other specify)
+    Q16 = case_when(
+      !is.na(Q16_7_TEXT) & Q16_7_TEXT != ""                  ~ paste0("other:", Q16_7_TEXT),
+      TRUE                                                   ~ Q16
+    ),
+    
+    ### Q17 (other specify)
+    Q17 = case_when(
+      !is.na(Q17_8_TEXT) & Q17_8_TEXT != ""                  ~ paste0("other:", Q17_8_TEXT),
+      TRUE                                                   ~ Q17
+    ),
+    
+    ### Q18 (other specify)
+    Q18 = case_when(
+      !is.na(Q18_7_TEXT) & Q18_7_TEXT != ""                  ~ paste0("other:", Q18_7_TEXT),
+      TRUE                                                   ~ Q18
+    ))
+df
+
+```
+
+```{r}
+df <- df %>% 
+  rename(
+    age                 = Q2,
+    gender_identity     = Q5,
+    race_ethnicity      = Q4,
+    county              = Q6,
+    consider_gun_violence_problem      = Q7,
+    access_to_guns = Q8,
+    gun_carry_freq     = Q9,
+    gun_source      = Q10,
+    reason_have_gun      = Q11,
+    attitude_change_with_gun = Q12,
+    community_gun_availability = Q13,
+    thinks_community_more_violent        = Q14,
+    responsible_for_safety      = Q15,
+    violence_solutions          = Q16,
+    prevention_strategies       = Q17,
+    impact_on_gun_violence      = Q18,
+    personal_importance         = Q19,
+    community_importance        = Q20,
+    participation_interest      = Q21,
+    witnessed_gun_violence      = Q22
+  )
+
+```
+
+
+
+
+```{r}
+cleaned_dataset <- df %>%
+  select(
+    -c(
+      Q4_6_TEXT,
+      Q10_5_TEXT,
+      Q11_5_TEXT,
+      Q15_13_TEXT,
+      Q16_7_TEXT,
+      Q17_8_TEXT,
+      Q18_7_TEXT
+    )
+  )
+cleaned_dataset
+```
+
+
